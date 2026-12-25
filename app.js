@@ -840,6 +840,11 @@
     var k = shade == null ? 1 : shade;
     this._c = [Math.min(1, c.r * k), Math.min(1, c.g * k), Math.min(1, c.b * k)];
   };
+  GeometryBuilder.prototype.vertex = function (p, n, c) {
+    this.pos.push(p[0], p[1], p[2]);
+    this.nor.push(n[0], n[1], n[2]);
+    this.col.push(c[0], c[1], c[2]);
+  };
   GeometryBuilder.prototype.poly = function (pts, center) {
     // fan triangulate; auto-orient normal away from the post centre
     if (pts.length < 3) return;
@@ -889,37 +894,110 @@
     }
   };
 
-  function addStripsGeometry(gb, model) {
+  function addStripsGeometry(gb, model, preview) {
+    // The 3D preview should read as one sculpted plywood surface.  Sampling the
+    // profile with flat per-quad normals and per-strip mean colours produced a
+    // dense comb of light/dark hairlines on curved patterns, so the viewer uses:
+    //   - smooth normals along each profile;
+    //   - depth-coloured vertices (continuous across strips);
+    //   - when strips touch (spacing 0), shared edge heights between neighbours
+    //     so the front face is a continuous skin with no internal step walls.
+    // With a real gap between strips, each ribbon keeps its own thickness and
+    // shows its side walls, which is the useful look for spaced slats.
+    var stripPal = (model.finish === 'plain')
+      ? [new THREE.Color(RENDER_PLAIN)]
+      : RENDER_PALETTE.map(function (h) { return new THREE.Color(h); });
+    var depthSpan = Math.max(model.maxLen - model.minLen, 1e-9);
+    var touching = !!preview && (model.spacing || 0) < 1e-6;
+    var nStrips = model.strips.length;
+    function depthColor(z) {
+      if (stripPal.length === 1) {
+        var pc = stripPal[0];
+        return [pc.r, pc.g, pc.b];
+      }
+      var f = (1 - Math.max(0, Math.min(1, (z - model.minLen) / depthSpan))) * (stripPal.length - 1);
+      var lo = Math.floor(f), hi = Math.min(stripPal.length - 1, lo + 1), w = f - lo;
+      var a = stripPal[lo], b = stripPal[hi];
+      return [a.r + (b.r - a.r) * w, a.g + (b.g - a.g) * w, a.b + (b.b - a.b) * w];
+    }
+    function makeNormal(sx, sy) {
+      var inv = 1 / Math.hypot(sx, sy, 1);
+      return [-sx * inv, -sy * inv, inv];
+    }
+    // index every strip's profile by height so touching neighbours can share
+    // their edge height (rounded key keeps sample lookup exact enough).
+    var zMaps = [];
+    if (touching) {
+      for (var si = 0; si < nStrips; si++) zMaps.push(new Map());
+      model.parts.forEach(function (part) {
+        var mp = zMaps[part.strip - 1];
+        for (var q = 0; q < part.ys.length; q++) mp.set(Math.round(part.ys[q] * 1e6), part.zs[q]);
+      });
+    }
     for (var pi = 0; pi < model.parts.length; pi++) {
       var part = model.parts[pi];
       var ys = part.ys, zs = part.zs, n = ys.length;
       var x0 = part.x0, x1 = part.x1;
-      var hsh = ((part.strip * 73856093) ^ (pi * 19349663)) >>> 0;
-      var jit = 0.95 + 0.10 * ((hsh % 1000) / 1000);
-      gb.setColorHex(part.renderColor, jit);
+      var leftMap = touching && part.strip > 1 ? zMaps[part.strip - 2] : null;
+      var rightMap = touching && part.strip < nStrips ? zMaps[part.strip] : null;
+      var thr = Math.max(model.thickness, 1e-9);
+      var zL = [], zR = [];
       var k;
-      // front contoured face
-      for (k = 0; k < n - 1; k++) {
-        gb.polyDir([[x0, ys[k], zs[k]], [x0, ys[k + 1], zs[k + 1]], [x1, ys[k + 1], zs[k + 1]], [x1, ys[k], zs[k]]], [0, 0, 1]);
+      for (k = 0; k < n; k++) {
+        var key = Math.round(ys[k] * 1e6);
+        var zl = zs[k], zr = zs[k];
+        if (leftMap && leftMap.has(key)) zl = (zs[k] + leftMap.get(key)) * 0.5;
+        if (rightMap && rightMap.has(key)) zr = (zs[k] + rightMap.get(key)) * 0.5;
+        zL.push(zl); zR.push(zr);
       }
+      var sx = [], syL = [], syR = [];
+      for (k = 0; k < n; k++) {
+        var k0 = Math.max(0, k - 1), k1 = Math.min(n - 1, k + 1);
+        var dySpan = Math.max(ys[k1] - ys[k0], 1e-9);
+        sx.push(touching ? (zR[k] - zL[k]) / thr : 0);
+        syL.push((zL[k1] - zL[k0]) / dySpan);
+        syR.push((zR[k1] - zR[k0]) / dySpan);
+      }
+      // front contoured face: smooth normals + continuous depth colour
+      for (k = 0; k < n - 1; k++) {
+        var A = [x0, ys[k], zL[k]], B = [x1, ys[k], zR[k]];
+        var C = [x1, ys[k + 1], zR[k + 1]], D = [x0, ys[k + 1], zL[k + 1]];
+        var nA = makeNormal(sx[k], syL[k]);
+        var nB = makeNormal(sx[k], syR[k]);
+        var nC = makeNormal(sx[k + 1], syR[k + 1]);
+        var nD = makeNormal(sx[k + 1], syL[k + 1]);
+        var cA = depthColor(zL[k]), cB = depthColor(zR[k]);
+        var cC = depthColor(zR[k + 1]), cD = depthColor(zL[k + 1]);
+        gb.vertex(A, nA, cA); gb.vertex(B, nB, cB); gb.vertex(C, nC, cC);
+        gb.vertex(A, nA, cA); gb.vertex(C, nC, cC); gb.vertex(D, nD, cD);
+      }
+      // side / back / end faces keep the strip's solid wood tone
+      gb.setColorHex(part.renderColor, 0.92);
       // back face (flat on the wall)
       gb.polyDir([[x0, ys[0], 0], [x1, ys[0], 0], [x1, ys[n - 1], 0], [x0, ys[n - 1], 0]], [0, 0, -1]);
-      // side faces at x0 and x1
-      var left = [], right = [];
-      for (k = 0; k < n; k++) { left.push([x0, ys[k], zs[k]]); right.push([x1, ys[k], zs[k]]); }
-      left.push([x0, ys[n - 1], 0]); left.push([x0, ys[0], 0]);
-      right.push([x1, ys[n - 1], 0]); right.push([x1, ys[0], 0]);
-      gb.polyDir(left, [-1, 0, 0]);
-      gb.polyDir(right, [1, 0, 0]);
-      // end caps
-      gb.polyDir([[x0, ys[0], 0], [x1, ys[0], 0], [x1, ys[0], zs[0]], [x0, ys[0], zs[0]]], [0, -1, 0]);
-      gb.polyDir([[x0, ys[n - 1], 0], [x1, ys[n - 1], 0], [x1, ys[n - 1], zs[n - 1]], [x0, ys[n - 1], zs[n - 1]]], [0, 1, 0]);
+      // Outer sides (and all sides when separated): never internal step walls
+      // between touching strips, which is what caused the hairline noise.
+      if (!touching || part.strip === 1) {
+        var left = [];
+        for (k = 0; k < n; k++) left.push([x0, ys[k], zL[k]]);
+        left.push([x0, ys[n - 1], 0]); left.push([x0, ys[0], 0]);
+        gb.polyDir(left, [-1, 0, 0]);
+      }
+      if (!touching || part.strip === nStrips) {
+        var right = [];
+        for (k = 0; k < n; k++) right.push([x1, ys[k], zR[k]]);
+        right.push([x1, ys[n - 1], 0]); right.push([x1, ys[0], 0]);
+        gb.polyDir(right, [1, 0, 0]);
+      }
+      // end caps follow the shared edge heights so the wall has no edge gaps
+      gb.polyDir([[x0, ys[0], 0], [x1, ys[0], 0], [x1, ys[0], zR[0]], [x0, ys[0], zL[0]]], [0, -1, 0]);
+      gb.polyDir([[x0, ys[n - 1], 0], [x1, ys[n - 1], 0], [x1, ys[n - 1], zR[n - 1]], [x0, ys[n - 1], zL[n - 1]]], [0, 1, 0]);
     }
   }
 
-  function buildGeometry(model) {
+  function buildGeometry(model, preview) {
     var gb = new GeometryBuilder();
-    if (model.mode === 'strips') addStripsGeometry(gb, model);
+    if (model.mode === 'strips') addStripsGeometry(gb, model, preview);
     else for (var i = 0; i < model.pieces.length; i++) addPostGeometry(gb, model.pieces[i], model.bevelWidth, model.bevelAngle);
     return gb;
   }
@@ -1148,7 +1226,7 @@
       }
     }
     // posts / strips as one merged mesh with vertex colours and flat normals
-    var gb = buildGeometry(model);
+    var gb = buildGeometry(model, true);
     var geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(gb.pos, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(gb.nor, 3));
@@ -1160,7 +1238,7 @@
 
   // ------------------------------------------------------------------ STL export (mm, Z-up like CAD: X across, Y out of wall, Z up the wall)
   function buildSTL(model) {
-    var gb = buildGeometry(model);
+    var gb = buildGeometry(model, false);
     var tris = gb.pos.length / 9;
     var buf = new ArrayBuffer(84 + tris * 50);
     var dv = new DataView(buf);
