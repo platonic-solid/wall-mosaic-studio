@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wall Mosaic Studio — 3D relief wall designer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Wall Mosaic Studio <small>3D relief wall designer · off-the-wall 4×4 posts</small></h1>
+  <div id="stats"></div>
+  <div id="actions">
+    <button id="btn-fit" title="Reset the camera">Fit view</button>
+    <button id="btn-spin" title="Slowly orbit the model">Auto-spin</button>
+    <button id="btn-stl" class="primary" title="Download the whole relief as a binary STL mesh">Export STL</button>
+    <button id="btn-svg" title="Download the drafting sheet SVG (views + title block)">Export draft sheet SVG</button>
+    <button id="btn-dxf" title="Download the CNC DXF files for the plywood strips (one per sheet)">Export DXF (strips)</button>
+    <button id="btn-tpl" title="Open 1:1 tiled paper templates for printing (strips)">Print 1:1 templates</button>
+    <button id="btn-cut" title="Download cutlist.csv">Cut list CSV</button>
+    <button id="btn-stock" title="Download stock-plan.csv">Stock plan CSV</button>
+    <button id="btn-pieces" title="Download pieces.csv">Posts CSV</button>
+    <button id="btn-json" title="Save all settings (wall, lumber, pattern, openings, bevels) as JSON">Save setup</button>
+    <label class="chip" style="cursor:pointer">Load setup<input id="file-json" type="file" accept=".json,application/json" style="display:none"></label>
+  </div>
+</header>
+<main>
+  <aside>
+    <details open>
+      <summary>Wall &amp; lumber</summary>
+      <div class="body">
+        <div class="row wide"><label>Construction</label>
+          <select id="construct">
+            <option value="blocks">Blocks — lumber posts</option>
+            <option value="strips">Plywood contour strips</option>
+          </select>
+        </div>
+        <div class="grid2">
+          <label>Units
+            <select id="units"><option value="in">inches (in)</option><option value="mm">millimetres (mm)</option></select>
+          </label>
+          <label>Placement on wall
+            <select id="align"><option value="center">Centred</option><option value="start">Bottom-left</option><option value="end">Top-right</option></select>
+          </label>
+          <label>Wall width <input id="wallW" type="number" step="0.25" min="0.1"></label>
+          <label>Wall height <input id="wallH" type="number" step="0.25" min="0.1"></label>
+        </div>
+        <div id="blockLumber">
+        <div class="row">
+          <label>Lumber size</label>
+          <select id="lumber"></select>
+        </div>
+        <div class="checkline"><input id="swapFace" type="checkbox"><label for="swapFace">Rotate end face 90° (swap width and height)</label></div>
+        <div class="grid2" id="customLumber" style="display:none">
+          <label>Face width across wall <input id="postW" type="number" step="0.05" min="0.1"></label>
+          <label>Face height up wall <input id="postH" type="number" step="0.05" min="0.1"></label>
+        </div>
+        <div class="row"><label>Gap between posts</label><input id="gap" type="number" step="0.03" min="0"></div>
+        </div>
+        <div id="stripLumber" style="display:none">
+          <div class="row"><label>Plywood thickness</label><select id="plywood"></select></div>
+          <div class="row"><label>Thickness (custom)</label><input id="plyThk" type="number" step="0.0625" min="0.05"></div>
+          <div class="row"><label>Space between strips</label><input id="stripGap" type="number" step="0.0625" min="0"></div>
+        </div>
+        <p class="hint" id="lumberNote"></p>
+      </div>
+    </details>
+
+    <details open>
+      <summary>Pattern — the cut-length relief</summary>
+      <div class="body">
+        <div class="row wide"><label>Undulating / geometric pattern</label>
+          <select id="pattern"></select>
+        </div>
+        <div class="grid2">
+          <label><span id="minLenLabel">Shortest cut</span> <input id="minLen" type="number" step="0.25" min="0.05"></label>
+          <label><span id="maxLenLabel">Longest cut</span> <input id="maxLen" type="number" step="0.25" min="0.05"></label>
+          <label><span id="stepsLabel">Cut lengths (levels)</span> <input id="steps" type="number" step="1" min="2" max="12"></label>
+          <label>Seed <input id="seed" type="number" step="1" min="0"></label>
+        </div>
+        <div class="grid2" id="waveParams">
+          <label>Wave / undulation cycles <input id="cycles" type="number" step="0.25" min="0.25" max="20"></label>
+          <label id="angleWrap">Wave direction (deg) <input id="waveAngle" type="number" step="5" min="-180" max="180"></label>
+        </div>
+        <div class="row wide custombox" id="customWrap" style="display:none">
+          <label>Custom height map JSON <span class="hint">{"cols":27,"rows":27,"cells":[0,3,2,...]} — one level index per cell, row by row from the bottom-left</span>
+          <textarea id="customJson" spellcheck="false"></textarea>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="small" id="btn-fill-custom" title="Write the current pattern into the custom JSON box">Fill custom from current pattern</button>
+          <button class="small" id="btn-rand-seed">New seed</button>
+        </div>
+        <div class="legend" id="toneLegend"></div>
+      </div>
+    </details>
+
+    <details open id="bevelSection">
+      <summary>End-face bevels (mitres)</summary>
+      <div class="body">
+        <div class="row wide"><label>Bevel</label>
+          <select id="bevel">
+            <option value="pixel">Rounded pixels ( _/¯¯\_ )</option>
+            <option value="none">Straight blocks — no bevel</option>
+            <option value="complex">Complex facets — mixed multi-bevels</option>
+            <option value="facet">Pattern-aligned wedges</option>
+            <option value="slope">Full mitre slopes (aligned)</option>
+            <option value="roof">Roof edge chamfer</option>
+            <option value="picture">Picture-frame chamfer</option>
+          </select>
+        </div>
+        <div class="grid2">
+          <label>Mitre angle from face (deg) <input id="bevelAngle" type="number" step="1" min="5" max="85"></label>
+          <label id="bwWrap">Bevel width (roof/picture) <input id="bevelWidth" type="number" step="0.05" min="0.01"></label>
+        </div>
+        <p class="hint" id="bevelHint"></p>
+      </div>
+    </details>
+
+    <details open>
+      <summary>Wall openings &amp; keep-outs</summary>
+      <div class="body">
+        <p class="hint" style="margin-top:0">Click an opening in the 3D view to select it, then <b>drag it on the wall</b> to move it. Use the boxes here for exact positions.</p>
+        <div class="obtns">
+          <button class="small" data-add="outlet">+ Outlet</button>
+          <button class="small" data-add="switch">+ Switch</button>
+          <button class="small" data-add="ac">+ Air con</button>
+          <button class="small" data-add="window">+ Window</button>
+          <button class="small" data-add="door">+ Door</button>
+          <button class="small" data-add="custom">+ Custom</button>
+        </div>
+        <div id="openingsList"></div>
+        <p class="hint">X, Y = bottom-left corner from the wall's bottom-left corner. No post is placed where an opening overlaps a post cell (windows, doorways, outlets, air con — any rectangle). In the clearance band around an outlet/AC, posts are capped at <em>Max cut</em> so nothing long protrudes beside it; windows and doors default to clearance 0 and full-length posts (leave Max cut empty).</p>
+      </div>
+    </details>
+
+    <details id="stockSection">
+      <summary>Stock, plywood sheets &amp; finish</summary>
+      <div class="body">
+        <div class="grid2" id="blockStock">
+          <label>Stock board <select id="stockPreset"></select></label>
+          <label>Stock length <input id="stockLen" type="number" step="1" min="0.1"></label>
+          <label>Saw kerf <input id="kerf" type="number" step="0.01" min="0"></label>
+          <label>Body colours <select id="finish"><option value="natural">Wood tones by depth</option><option value="plain">One plain tone</option></select></label>
+        </div>
+        <div class="grid2" id="stripStock" style="display:none">
+          <label>Plywood sheet length <input id="sheetLen" type="number" step="1" min="1"></label>
+          <label>Plywood sheet width <input id="sheetWid" type="number" step="1" min="1"></label>
+          <label>Saw kerf / part gap <input id="kerf2" type="number" step="0.01" min="0"></label>
+          <label>Body colours <select id="finish2"><option value="natural">Wood tones by depth</option><option value="plain">One plain tone</option></select></label>
+        </div>
+        <p class="hint" id="stockNote"></p>
+      </div>
+    </details>
+
+    <details open>
+      <summary>Drawing sheet &amp; printouts</summary>
+      <div class="body">
+        <div class="grid2">
+          <label>Project <input id="sheetProject" type="text"></label>
+          <label>Drawing title <input id="sheetTitle" type="text"></label>
+          <label>Drawing no. <input id="sheetDwg" type="text"></label>
+          <label>Drawn by <input id="sheetBy" type="text"></label>
+          <label>Paper <select id="paper"><option value="A3">A3 landscape</option><option value="A4">A4 landscape</option></select></label>
+          <label>Fill <select id="sheetFill"><option value="tone">Light wood tones</option><option value="line">Line only (B&amp;W)</option></select></label>
+        </div>
+        <div class="hint" style="margin-top:6px">Views on the drafting sheet:</div>
+        <div class="grid2">
+          <label class="checkline" style="margin:2px 0"><input id="viewElev" type="checkbox" checked> Front elevation</label>
+          <label class="checkline" style="margin:2px 0"><input id="viewPlan" type="checkbox" checked> Horizontal section (plan)</label>
+          <label class="checkline" style="margin:2px 0"><input id="viewSection" type="checkbox" checked> Vertical section</label>
+          <label class="checkline" style="margin:2px 0"><input id="viewSchedule" type="checkbox" checked> Schedule / cut list</label>
+        </div>
+        <p class="hint">The drafting sheet has a border, zone ticks, standard title block (boilerplate) at the bottom right and notes at the bottom left. “Print 1:1 templates” opens full-scale strip profiles tiled over printable pages for paper templates.</p>
+      </div>
+    </details>
+  </aside>
+  <section id="viewport">
+    <div id="banner"></div>
+    <div id="hint">Drag empty wall to orbit · scroll/pinch to zoom · right-drag to pan · click an opening to select it, drag it to move it</div>
+  </section>
+</main>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
