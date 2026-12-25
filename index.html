@@ -26,6 +26,37 @@
 </header>
 <main>
   <aside>
+    <div id="patternEditorScreen" class="pe-screen" hidden>
+      <div class="pe-head">
+        <div>
+          <h2>Pattern editor</h2>
+          <p class="hint">Stack layers to build the relief. The wall, preview, exports and cut list all update live.</p>
+        </div>
+        <button id="pe-close" class="small" title="Back to the wall controls">Back to wall</button>
+      </div>
+      <div class="pe-presets" id="pePresets"></div>
+      <div class="pe-preview-wrap">
+        <canvas id="pePreview" width="320" height="320" title="Depth-field preview. Per-piece end-face folds are added on top in Blocks mode."></canvas>
+        <div class="pe-preview-meta"><span>Lighter = higher relief</span><span id="peStats"></span></div>
+      </div>
+      <div class="pe-toolbar">
+        <span id="pePresetLabel" class="hint"></span>
+        <span class="pe-toolbar-actions">
+          <button id="pe-randomize" class="small" title="Shuffle the seed and every layer's phase">Randomise</button>
+          <button id="pe-add" class="small primary" title="Add another pattern layer">+ Add layer</button>
+        </span>
+      </div>
+      <div class="pe-piece" id="pePiece" hidden>
+        <div class="pe-piece-row">
+          <label>Block end-face style <select id="peBevel"></select></label>
+          <button id="pe-origami" class="small" title="Switch to blocks, folded origami facets and a shallow 0.75–3 in equivalent depth range">Shallow folded blocks</button>
+        </div>
+        <p class="hint" id="pePieceHint"></p>
+      </div>
+      <div id="peLayers"></div>
+      <p class="hint">Layers apply top to bottom. Use the arrows to reorder. Depth range, wall size and construction stay in the wall controls.</p>
+    </div>
+
     <details open>
       <summary>Wall &amp; lumber</summary>
       <div class="body">
@@ -72,6 +103,10 @@
         <div class="row wide"><label>Undulating / geometric pattern</label>
           <select id="pattern"></select>
         </div>
+        <div class="pe-openbar">
+          <button id="btn-open-editor" class="small pe-open" title="Open the layered pattern editor">Open pattern editor…</button>
+          <span id="patternSummary" class="hint"></span>
+        </div>
         <div class="grid2">
           <label><span id="minLenLabel">Shortest cut</span> <input id="minLen" type="number" step="0.25" min="0.05"></label>
           <label><span id="maxLenLabel">Longest cut</span> <input id="maxLen" type="number" step="0.25" min="0.05"></label>
@@ -104,6 +139,7 @@
             <option value="complex">Complex facets — mixed multi-bevels</option>
             <option value="facet">Pattern-aligned wedges</option>
             <option value="slope">Full mitre slopes (aligned)</option>
+            <option value="fold">Folded facets — origami blocks</option>
             <option value="roof">Roof edge chamfer</option>
             <option value="picture">Picture-frame chamfer</option>
           </select>

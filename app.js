@@ -34,14 +34,90 @@
     { id: 'checker', title: 'Checkerboard', cycles: false, angle: false, seed: false },
     { id: 'gradient', title: 'Gradient — left to right', cycles: false, angle: false, seed: false },
     { id: 'random', title: 'Random relief', cycles: false, angle: false, seed: true },
-    { id: 'custom', title: 'Custom JSON height map', cycles: false, angle: false, seed: false }
+    { id: 'custom', title: 'Custom JSON height map', cycles: false, angle: false, seed: false },
+    { id: 'layers', title: 'Pattern editor — layered custom', cycles: false, angle: false, seed: true }
   ];
   var PATTERN_NAMES = {}; PATTERNS.forEach(function (p) { PATTERN_NAMES[p.id] = p; });
+
+  // Layered pattern editor types.  A layer turns a coordinate into a 0..1 height
+  // value; layers are then blended in order to make the continuous height field.
+  var LAYER_TYPES = {
+    flutes: { title: 'Fluted waves', desc: 'Dense vertical ribs with a flowing centreline — the Kyma-style flute look.', uses: { repeat: true, angle: true, sharpness: true, flow: true } },
+    waves: { title: 'Waves', desc: 'Rolling parallel waves. Sharpness makes the slopes steep and cliffs quick; flow bends them.', uses: { repeat: true, angle: true, sharpness: true, flow: true } },
+    ripple: { title: 'Ripple', desc: 'Concentric rings spreading from the centre of the wall.', uses: { repeat: true, angle: false, sharpness: true, flow: true } },
+    swirl: { title: 'Swirl', desc: 'Spiral arms winding out from the centre.', uses: { repeat: true, angle: false, sharpness: true, flow: true } },
+    ridges: { title: 'Ridges', desc: 'Sharp creased ridges instead of rounded waves. Flow makes them wander.', uses: { repeat: true, angle: true, sharpness: true, flow: true } },
+    terrace: { title: 'Terrace', desc: 'Stepped plateaus with crisp drops between levels. Sharpness hardens the steps.', uses: { repeat: true, angle: true, sharpness: true, flow: true } },
+    hills: { title: 'Rolling hills', desc: 'Organic seeded hillocks for irregular terrain. Flow warps the landscape.', uses: { repeat: true, angle: true, sharpness: true, flow: true } },
+    gradient: { title: 'Depth ramp', desc: 'Broad deep-to-shallow ramp across the wall. Angle aims the ramp.', uses: { repeat: false, angle: true, sharpness: true, flow: false } }
+  };
+  var LAYER_BLENDS = { mix: 'Mix', add: 'Add', max: 'Max', ridge: 'Ridged', multiply: 'Multiply' };
+  var LAYER_TYPE_ORDER = ['flutes', 'waves', 'ripple', 'swirl', 'ridges', 'terrace', 'hills', 'gradient'];
+  function layerDefaults(type) {
+    switch (type) {
+      case 'flutes': return { amount: 1, blend: 'mix', repeat: 11, angle: 0, sharpness: 0.72, flow: 0.5, phase: 0 };
+      case 'waves': return { amount: 0.55, blend: 'add', repeat: 3, angle: 90, sharpness: 0.25, flow: 0.35, phase: 0 };
+      case 'ripple': return { amount: 0.8, blend: 'mix', repeat: 4.5, angle: 0, sharpness: 0.15, flow: 0.2, phase: 0 };
+      case 'swirl': return { amount: 0.8, blend: 'mix', repeat: 3.5, angle: 0, sharpness: 0.2, flow: 0.25, phase: 0 };
+      case 'ridges': return { amount: 1, blend: 'mix', repeat: 6, angle: 15, sharpness: 0.85, flow: 0.35, phase: 0 };
+      case 'terrace': return { amount: 1, blend: 'mix', repeat: 2.5, angle: 30, sharpness: 0.7, flow: 0.4, phase: 0 };
+      case 'hills': return { amount: 1, blend: 'mix', repeat: 4, angle: 0, sharpness: 0.25, flow: 0.35, phase: 0 };
+      default: return { amount: 0.8, blend: 'mix', repeat: 1, angle: 0, sharpness: 0.25, flow: 0, phase: 0 };
+    }
+  }
+  var LAYER_PRESETS = {
+    kyma: {
+      title: 'Kyma Flutes',
+      layers: [
+        { type: 'flutes', amount: 1, blend: 'mix', repeat: 11, angle: 0, sharpness: 0.78, flow: 0.58, phase: 0 },
+        { type: 'waves', amount: 0.3, blend: 'add', repeat: 1.35, angle: 20, sharpness: 0.22, flow: 0.4, phase: 0.18 }
+      ]
+    },
+    ripple: {
+      title: 'Soft Ripple',
+      layers: [
+        { type: 'ripple', amount: 1, blend: 'mix', repeat: 4.5, angle: 0, sharpness: 0.16, flow: 0.22, phase: 0 },
+        { type: 'waves', amount: 0.2, blend: 'add', repeat: 1.25, angle: 25, sharpness: 0.12, flow: 0.35, phase: 0.27 }
+      ]
+    },
+    dunes: {
+      title: 'Dunes',
+      layers: [
+        { type: 'waves', amount: 1, blend: 'mix', repeat: 3.2, angle: 84, sharpness: 0.36, flow: 0.58, phase: 0 },
+        { type: 'ripple', amount: 0.2, blend: 'add', repeat: 1.4, angle: 0, sharpness: 0.1, flow: 0.2, phase: 0.31 }
+      ]
+    },
+    ridges: {
+      title: 'Sharp Ridges',
+      layers: [
+        { type: 'ridges', amount: 1, blend: 'mix', repeat: 6, angle: 15, sharpness: 0.92, flow: 0.34, phase: 0 },
+        { type: 'waves', amount: 0.22, blend: 'add', repeat: 1.5, angle: 80, sharpness: 0.2, flow: 0.3, phase: 0.12 }
+      ]
+    },
+    topo: {
+      title: 'Topo Steps',
+      layers: [
+        { type: 'terrace', amount: 1, blend: 'mix', repeat: 2.6, angle: 30, sharpness: 0.78, flow: 0.46, phase: 0 },
+        { type: 'hills', amount: 0.3, blend: 'add', repeat: 3, angle: 0, sharpness: 0.2, flow: 0.3, phase: 0.4 }
+      ]
+    },
+    origami: {
+      title: 'Origami Blocks',
+      layers: [
+        { type: 'waves', amount: 0.95, blend: 'mix', repeat: 2.2, angle: 45, sharpness: 0.22, flow: 0.35, phase: 0 },
+        { type: 'waves', amount: 0.3, blend: 'add', repeat: 4.4, angle: -45, sharpness: 0.5, flow: 0.25, phase: 0.12 }
+      ]
+    }
+  };
   var PALETTE = ['#e6cfa6', '#d9b987', '#caa46f', '#b98d59', '#a87645', '#8f5f36'];
   var PLAIN = '#c9a26e';
   // slightly deeper wood tones for the 3D view (the sheet keeps the lighter print tones)
   var RENDER_PALETTE = ['#d8b47e', '#c79e66', '#b48952', '#9f723f', '#885e31', '#6e4a25'];
   var RENDER_PLAIN = '#b58752';
+  var PREVIEW_RGB = RENDER_PALETTE.map(function (h) {
+    var n = parseInt(h.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  });
 
   // ------------------------------------------------------------------ state
   var PLY = {
@@ -54,6 +130,7 @@
     lumber: '4x4', swapFace: false, postW: 3.5, postH: 3.5, gap: 0,
     plywood: '0.75', plyThk: 0.75, stripGap: 0, sheetLen: 96, sheetWid: 48,
     pattern: 'waves', seed: 1, minLen: 2, maxLen: 8, steps: 7, cycles: 2.5, waveAngle: 90, customJson: '',
+    patternLayers: [], layerPreset: 'kyma',
     bevel: 'pixel', bevelAngle: 45, bevelWidth: 0.5,
     stockPreset: '96', stockLen: 96, kerf: 0.125, finish: 'natural',
     openings: [],
@@ -98,8 +175,253 @@
     return Math.round(t * (steps - 1));
   }
 
+  // ------------------------------------------------------------------ layered pattern engine
+  function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+  function numOr(v, d) { v = Number(v); return isFinite(v) ? v : d; }
+  function clampNum(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+  function normalizeLayer(l) {
+    l = l || {};
+    var type = LAYER_TYPES[l.type] ? l.type : 'waves';
+    var d = layerDefaults(type);
+    return {
+      type: type,
+      enabled: l.enabled !== false,
+      amount: clampNum(numOr(l.amount, d.amount), 0, 1),
+      blend: LAYER_BLENDS[l.blend] ? l.blend : d.blend,
+      repeat: clampNum(numOr(l.repeat, d.repeat), 0.25, 24),
+      angle: clampNum(numOr(l.angle, d.angle), -180, 180),
+      sharpness: clampNum(numOr(l.sharpness, d.sharpness), 0, 1),
+      flow: clampNum(numOr(l.flow, d.flow), 0, 1),
+      phase: clampNum(numOr(l.phase, d.phase), 0, 1)
+    };
+  }
+  function presetLayerList(id) {
+    var p = LAYER_PRESETS[id] || LAYER_PRESETS.kyma;
+    return p.layers.map(function (l) { return normalizeLayer(l); });
+  }
+  function ensurePatternLayers(st) {
+    if (!Array.isArray(st.patternLayers) || !st.patternLayers.length) {
+      if (!LAYER_PRESETS[st.layerPreset]) st.layerPreset = 'kyma';
+      st.patternLayers = presetLayerList(st.layerPreset);
+    } else {
+      // Normalise in place so editor card closures keep pointing at the live
+      // layer objects (a fresh array here would orphan every slider handler).
+      for (var i = 0; i < st.patternLayers.length; i++) {
+        var n = normalizeLayer(st.patternLayers[i]);
+        if (st.patternLayers[i] && typeof st.patternLayers[i] === 'object') {
+          var o = st.patternLayers[i];
+          for (var k in n) if (Object.prototype.hasOwnProperty.call(n, k)) o[k] = n[k];
+        } else {
+          st.patternLayers[i] = n;
+        }
+      }
+    }
+    return st.patternLayers;
+  }
+  function patternTitleOf(st) {
+    if (st.pattern === 'layers') {
+      var p = LAYER_PRESETS[st.layerPreset];
+      return p ? p.title : 'Custom layered pattern';
+    }
+    return (PATTERN_NAMES[st.pattern] || {}).title || st.pattern;
+  }
+
+  // Deterministic value noise for the rolling-hills layer.
+  function hash2(ix, iy, seed) {
+    var h = Math.imul(ix | 0, 374761393) ^ Math.imul(iy | 0, 668265263) ^ Math.imul(seed | 0, 1442695041);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+  function valueNoise2(x, y, seed) {
+    var ix = Math.floor(x), iy = Math.floor(y);
+    var fx = x - ix, fy = y - iy;
+    var ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    var a = hash2(ix, iy, seed), b = hash2(ix + 1, iy, seed);
+    var c = hash2(ix, iy + 1, seed), d = hash2(ix + 1, iy + 1, seed);
+    return a * (1 - ux) * (1 - uy) + b * ux * (1 - uy) + c * (1 - ux) * uy + d * ux * uy;
+  }
+  function fbm2(x, y, seed) {
+    return 0.55 * valueNoise2(x, y, seed) +
+      0.30 * valueNoise2(x * 2.03 + 17.3, y * 2.03 + 9.1, seed + 101) +
+      0.15 * valueNoise2(x * 4.1 + 5.2, y * 4.1 + 31.7, seed + 211);
+  }
+  // Turn a sine in -1..1 into a wave whose edges get steeper as sharpness rises.
+  function sharpenSine(s, sharpness) {
+    if (sharpness <= 0.0001) return 0.5 + 0.5 * s;
+    // Keep the cliff readable at strip resolution: a very high gain turns the
+    // wave binary, which a 0.75 in strip samples as a staircase.
+    var k = 1 + sharpness * 2.6;
+    return 0.5 + 0.5 * Math.tanh(k * s) / Math.tanh(k);
+  }
+
+  function makeLayerUnitFn(L, st, seedCycle, layerIndex) {
+    var type = L.type;
+    var repeat = L.repeat, sharp = L.sharpness, flow = L.flow;
+    var a = L.angle * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+    var phaseNorm = L.phase + seedCycle;
+    var phaseRad = phaseNorm * TAU;
+    if (type === 'flutes') {
+      return function (u, v) {
+        // Ribs run mostly vertically; flow pushes each rib sideways along its height.
+        var uu = u + flow * (
+          0.075 * Math.sin(TAU * (v * 1.15 + phaseNorm * 0.23)) +
+          0.026 * Math.sin(TAU * (v * 2.65 + 0.37 + phaseNorm)) +
+          0.011 * Math.sin(TAU * (v * 4.9 + 0.71)));
+        var s = Math.sin(TAU * (repeat * (uu * ca + v * sa) + phaseNorm));
+        return sharpenSine(s, sharp);
+      };
+    }
+    if (type === 'waves') {
+      return function (u, v) {
+        var uu = u, vv = v;
+        if (flow > 0) {
+          uu += flow * (0.07 * Math.sin(TAU * (v * 1.17 + phaseNorm * 0.31)) + 0.022 * Math.sin(TAU * (v * 2.5 + 0.37)));
+          vv += flow * (0.07 * Math.sin(TAU * (u * 1.11 + phaseNorm * 0.43 + 0.5)) + 0.022 * Math.sin(TAU * (u * 2.3 + 0.61)));
+        }
+        var s = Math.sin(TAU * (repeat * (uu * ca + vv * sa) + phaseNorm));
+        return sharpenSine(s, sharp);
+      };
+    }
+    if (type === 'ripple') {
+      return function (u, v) {
+        var dx = u - 0.5, dy = v - 0.5;
+        var r = Math.hypot(dx, dy) / 0.70710678;
+        if (flow > 0) {
+          var ang = Math.atan2(dy, dx);
+          r += flow * (0.055 * Math.sin(3 * ang + phaseRad) + 0.025 * Math.sin(4 * ang - phaseNorm * TAU * 0.7));
+        }
+        return sharpenSine(Math.cos(TAU * (repeat * r + phaseNorm)), sharp);
+      };
+    }
+    if (type === 'swirl') {
+      return function (u, v) {
+        var dx = u - 0.5, dy = v - 0.5;
+        var r = Math.hypot(dx, dy) / 0.70710678;
+        var ang = Math.atan2(dy, dx);
+        if (flow > 0) r += flow * (0.055 * Math.sin(2 * ang + phaseRad * 0.5) + 0.025 * Math.sin(3 * ang - 1.3));
+        var theta = TAU * (repeat * r + phaseNorm) + 1.35 * ang;
+        return sharpenSine(Math.cos(theta), sharp);
+      };
+    }
+    if (type === 'ridges') {
+      return function (u, v) {
+        var uu = u, vv = v;
+        if (flow > 0) {
+          uu += flow * (0.07 * Math.sin(TAU * (v * 1.17 + phaseNorm * 0.31)) + 0.022 * Math.sin(TAU * (v * 2.5 + 0.37)));
+          vv += flow * (0.07 * Math.sin(TAU * (u * 1.11 + phaseNorm * 0.43 + 0.5)) + 0.022 * Math.sin(TAU * (u * 2.3 + 0.61)));
+        }
+        var t = repeat * (uu * ca + vv * sa) + phaseNorm;
+        t -= Math.floor(t);
+        var smooth = 0.5 - 0.5 * Math.cos(TAU * t); // peak at t = 1/2
+        var ridge = 1 - Math.abs(2 * t - 1);
+        return smooth * (1 - sharp) + ridge * sharp;
+      };
+    }
+    if (type === 'terrace') {
+      // Three smooth-step risers make four plateaus.  Unlike a hard floor()
+      // quantise, each riser still has width, so a 0.75 in strip samples a
+      // clean ledge instead of a one-strip staircase.
+      var edgeW = 0.035 + (1 - sharp) * 0.16;
+      function tstep(x, edge) {
+        var t = clamp01((x - (edge - edgeW)) / (2 * edgeW));
+        return t * t * (3 - 2 * t);
+      }
+      return function (u, v) {
+        var uu = u, vv = v;
+        if (flow > 0) {
+          uu += flow * (0.07 * Math.sin(TAU * (v * 1.17 + phaseNorm * 0.31)) + 0.022 * Math.sin(TAU * (v * 2.5 + 0.37)));
+          vv += flow * (0.07 * Math.sin(TAU * (u * 1.11 + phaseNorm * 0.43 + 0.5)) + 0.022 * Math.sin(TAU * (u * 2.3 + 0.61)));
+        }
+        var raw = 0.5 + 0.5 * Math.sin(TAU * (repeat * (uu * ca + vv * sa) + phaseNorm));
+        return (tstep(raw, 1 / 6) + tstep(raw, 0.5) + tstep(raw, 5 / 6)) / 3;
+      };
+    }
+    if (type === 'hills') {
+      var noiseSeed = (((st.seed || 1) >>> 0) ^ Math.imul(layerIndex, 0x9e3779b1) ^ Math.round((L.phase || 0) * 99991)) >>> 0;
+      return function (u, v) {
+        var ux = u - 0.5, vy = v - 0.5;
+        var rx = ux * ca + vy * sa + 0.5;
+        var ry = -ux * sa + vy * ca + 0.5;
+        if (flow > 0) {
+          rx += flow * 0.085 * Math.sin(TAU * (ry * 1.3 + phaseNorm * 0.4));
+          ry += flow * 0.085 * Math.sin(TAU * (rx * 1.2 + 0.57));
+        }
+        var nx = rx * repeat * 2.2, ny = ry * repeat * 2.2;
+        var n = fbm2(nx + 11.7, ny + 7.3, noiseSeed);
+        n = clamp01(0.5 + (n - 0.5) * 1.7);
+        if (sharp > 0.001) {
+          var k = 1 + sharp * 4;
+          n = 0.5 + 0.5 * Math.tanh((n - 0.5) * 2 * k) / Math.tanh(k);
+        }
+        return clamp01(n);
+      };
+    }
+    // depth ramp
+    return function (u, v) {
+      var coord = (u - 0.5) * ca + (v - 0.5) * sa;
+      var span = Math.abs(ca) + Math.abs(sa);
+      var t = span > 1e-9 ? (coord + span / 2) / span : 0.5;
+      t = clamp01(t);
+      if (sharp > 0.001) {
+        var k = 1 + sharp * 4;
+        t = 0.5 + 0.5 * Math.tanh((t - 0.5) * 2 * k) / Math.tanh(k);
+      }
+      return clamp01(t);
+    };
+  }
+
+  // Evaluate the layer stack in normalised coordinates u,v in 0..1.
+  function makeLayerUnitField(st) {
+    var layers = (Array.isArray(st.patternLayers) && st.patternLayers.length)
+      ? st.patternLayers.map(normalizeLayer)
+      : presetLayerList(LAYER_PRESETS[st.layerPreset] ? st.layerPreset : 'kyma');
+    var seedCycle = ((st.seed || 0) * 0.61803398875) % 1;
+    var funcs = [];
+    layers.forEach(function (L, idx) {
+      if (!L.enabled || L.amount <= 0.00005) return;
+      funcs.push({ layer: L, fn: makeLayerUnitFn(L, st, seedCycle, idx + 1) });
+    });
+    if (!funcs.length) return function () { return 0.5; };
+    return function (u, v) {
+      var val = 0.5;
+      for (var i = 0; i < funcs.length; i++) {
+        var f = funcs[i].fn(u, v);
+        if (!isFinite(f)) continue;
+        f = clamp01(f);
+        var L = funcs[i].layer, amt = L.amount;
+        switch (L.blend) {
+          case 'add': val += (f - 0.5) * amt; break;
+          case 'max': val = val * (1 - amt) + Math.max(val, f) * amt; break;
+          case 'ridge': val = val * (1 - amt) + Math.max(val, 1 - Math.abs(f * 2 - 1)) * amt; break;
+          case 'multiply': val = val * (1 - amt + amt * f); break;
+          default: val = val * (1 - amt) + f * amt; break;
+        }
+        val = clamp01(val);
+      }
+      return val;
+    };
+  }
+  function makeLayerField(st, W, H) {
+    var unit = makeLayerUnitField(st);
+    var invW = 1 / W, invH = 1 / H;
+    return function (x, y) { return unit(x * invW, y * invH); };
+  }
+
   function computeGrid(st, cols, rows, steps) {
     var cells, tvals, i, c, r;
+    if (st.pattern === 'layers') {
+      ensurePatternLayers(st);
+      var lf = makeLayerUnitField(st);
+      cells = new Array(cols * rows);
+      tvals = new Array(cols * rows);
+      for (r = 0; r < rows; r++) for (c = 0; c < cols; c++) {
+        var cv = clamp01(lf(cols > 0 ? (c + 0.5) / cols : 0.5, rows > 0 ? (r + 0.5) / rows : 0.5));
+        tvals[r * cols + c] = cv;
+        cells[r * cols + c] = Math.round(cv * (steps - 1));
+      }
+      return { cols: cols, rows: rows, cells: cells, tvals: tvals };
+    }
     if (st.pattern === 'custom') {
       var txt = (st.customJson || '').trim();
       if (!txt) throw new Error('Custom height map JSON is empty. Expected {"cols":27,"rows":27,"cells":[0,3,2,...]}.');
@@ -225,7 +547,8 @@
 
   var PLAN_NAMES = {
     0: 'square', 1: 'mitre slope -y', 2: 'mitre slope +y', 3: 'mitre slope -x', 4: 'mitre slope +x',
-    5: 'full roof', 6: 'full pyramid', 7: 'full roof (ridge Y)', 9: 'roof chamfer', 10: 'picture frame'
+    5: 'full roof', 6: 'full pyramid', 7: 'full roof (ridge Y)', 9: 'roof chamfer', 10: 'picture frame',
+    11: 'folded ridge ╱', 12: 'folded ridge ╲', 13: 'folded pyramid (inverted)'
   };
   var FULL_APEX_MARGIN = 0.0008; // inches ≈ 0.02 mm
 
@@ -318,6 +641,17 @@
       }
       return { plans: out, warn: warn };
     }
+    if (st.bevel === 'fold') {
+      // Per-piece origami finish: a repeating 2 × 2 tile of folded facets —
+      // tent ╱, tent ╲, folded bowl and pyramid.  Tiny architectural modules
+      // read as a deliberate folded grid rather than random crumpling.
+      for (i = 0; i < n; i++) {
+        var fp = pieces[i];
+        var tile = (fp.c & 1) + 2 * (fp.r & 1);
+        out[i] = tile === 0 ? 11 : tile === 1 ? 12 : tile === 2 ? 13 : 6;
+      }
+      return { plans: out, warn: warn };
+    }
     throw new Error('Unknown bevel mode ' + st.bevel);
   }
 
@@ -326,6 +660,10 @@
   // contour profiles. For grid-only patterns (custom / random / checker) it interpolates
   // the block grid bilinearly so the profiles stay smooth.
   function makeField(st, W, H, steps) {
+    if (st.pattern === 'layers') {
+      ensurePatternLayers(st);
+      return makeLayerField(st, W, H);
+    }
     var cx = W / 2, cy = H / 2;
     var dmax = Math.max(Math.hypot(cx, cy), 1e-9);
     var phase = (st.seed || 0) * 0.61803398875 * TAU;
@@ -534,7 +872,7 @@
     if (!(spacing >= 0)) throw new Error('Space between strips cannot be negative.');
     if (!(minLen > 0)) throw new Error('Profile minimum depth must be greater than zero.');
     if (!(maxLen >= minLen)) throw new Error('Profile maximum depth must be at least the minimum depth.');
-    if (st.pattern !== 'custom' && (st.cycles < 0.25 || st.cycles > 20)) throw new Error('Wave / undulation cycles must be between 0.25 and 20.');
+    if (st.pattern !== 'custom' && st.pattern !== 'layers' && (st.cycles < 0.25 || st.cycles > 20)) throw new Error('Wave / undulation cycles must be between 0.25 and 20.');
     var steps = 13;
     var pitch = thickness + spacing;
     var N = Math.floor((W + spacing) / pitch + 1e-9);
@@ -545,7 +883,9 @@
     var ox = st.align === 'start' ? 0 : st.align === 'end' ? marginX : marginX / 2;
     var openings = parseOpeningsFor(st, W, H);
     var field = makeField(st, W, H, steps);
-    var dy = Math.max(0.2, Math.min(0.65, H / 180));
+    // Layered patterns can contain sharp cliffs + wandering flow, so sample
+    // their strip profiles a little more finely to keep the preview smooth.
+    var dy = Math.max(0.2, Math.min(0.65, H / (st.pattern === 'layers' ? 320 : 180)));
     var strips = [], parts = [];
     var cappedParts = 0;
     for (var i = 0; i < N; i++) {
@@ -636,7 +976,7 @@
     var schedule = parts.filter(function (p) { return p.len > 0; });
     var model = {
       mode: 'strips', units: st.units, pattern: st.pattern,
-      patternTitle: (PATTERN_NAMES[st.pattern] || {}).title || st.pattern, seed: st.seed,
+      patternTitle: patternTitleOf(st), seed: st.seed,
       wallW: W, wallH: H, gap: spacing, cols: N, rows: 1,
       fieldW: spanW, fieldH: H, marginX: marginX, marginY: 0, ox: ox, oy: 0, align: st.align,
       thickness: thickness, spacing: spacing, strips: strips, parts: parts, sheets: sheets, sheetLen: sheetL, sheetWid: sheetW, kerf: kerf,
@@ -677,8 +1017,8 @@
     if (!(steps >= 2 && steps <= 12)) throw new Error('Cut lengths (levels) must be a whole number from 2 to 12.');
     if (!(stockLen > 0)) throw new Error('Stock board length must be greater than zero.');
     if (kerf < 0) throw new Error('Saw kerf cannot be negative.');
-    if (st.pattern !== 'custom' && (st.cycles < 0.25 || st.cycles > 20)) throw new Error('Wave / undulation cycles must be between 0.25 and 20.');
-    if (st.pattern !== 'custom' && st.pattern !== 'waves' && st.pattern !== 'ripple' && st.pattern !== 'swirl' && st.pattern !== 'interference' && st.pattern !== 'bumps' && st.pattern !== 'hills' && st.pattern !== 'pyramid' && st.pattern !== 'diamond' && st.pattern !== 'checker' && st.pattern !== 'gradient' && st.pattern !== 'random') throw new Error('Unknown pattern.');
+    if (st.pattern !== 'custom' && st.pattern !== 'layers' && (st.cycles < 0.25 || st.cycles > 20)) throw new Error('Wave / undulation cycles must be between 0.25 and 20.');
+    if (st.pattern !== 'custom' && st.pattern !== 'layers' && st.pattern !== 'waves' && st.pattern !== 'ripple' && st.pattern !== 'swirl' && st.pattern !== 'interference' && st.pattern !== 'bumps' && st.pattern !== 'hills' && st.pattern !== 'pyramid' && st.pattern !== 'diamond' && st.pattern !== 'checker' && st.pattern !== 'gradient' && st.pattern !== 'random') throw new Error('Unknown pattern.');
 
     var px = pw + gap, py = ph + gap;
     var cols = Math.floor((wallW + gap) / px + 1e-9);
@@ -811,7 +1151,7 @@
     var actualMin = Infinity, actualMax = 0; pieces.forEach(function (p) { actualMin = Math.min(actualMin, p.len); actualMax = Math.max(actualMax, p.len); });
 
     return {
-      mode: 'blocks', units: st.units, pattern: st.pattern, patternTitle: (PATTERN_NAMES[st.pattern] || {}).title || st.pattern,
+      mode: 'blocks', units: st.units, pattern: st.pattern, patternTitle: patternTitleOf(st),
       seed: st.seed, wallW: wallW, wallH: wallH, pw: pw, ph: ph, gap: gap, cols: cols, rows: rows,
       fieldW: fieldW, fieldH: fieldH, marginX: marginX, marginY: marginY, ox: ox, oy: oy, align: st.align,
       pieces: pieces, levels: levels, steps: steps, minLen: minLen, maxLen: maxLen,
@@ -1064,6 +1404,39 @@
         gb.poly([P(0, prof[k][0], prof[k][1]), P(0, prof[k + 1][0], prof[k + 1][1]), P(along, prof[k + 1][0], prof[k + 1][1]), P(along, prof[k][0], prof[k][1])], center);
       }
       gb.poly([P(0, 0, 0), P(along, 0, 0), P(along, across, 0), P(0, across, 0)], center);
+      return;
+    }
+    if (plan === 11 || plan === 12 || plan === 13) {
+      // Origami folded end: 11/12 are diagonal tent ridges (two triangular
+      // facets), 13 is an inverted pyramid (a shallow folded bowl).
+      var foldSpan = Math.min(w, h);
+      var foldDrop = Math.min(Math.max(foldSpan / 2 - FULL_APEX_MARGIN, foldSpan * 0.25) * tan, L * 0.82);
+      var Bs = [b0, b1, b2, b3];
+      if (plan === 13) {
+        var T13 = [[x0, y0, L], [x1, y0, L], [x1, y1, L], [x0, y1, L]];
+        var Cp = [x0 + w / 2, y0 + h / 2, L - foldDrop];
+        for (var s13 = 0; s13 < 4; s13++) {
+          var sn13 = (s13 + 1) % 4;
+          gb.poly([Bs[s13], Bs[sn13], T13[sn13], T13[s13]], center);
+          gb.poly([T13[s13], T13[sn13], Cp], center);
+        }
+        return;
+      }
+      var zlowF = L - foldDrop;
+      var TF = plan === 11
+        ? [[x0, y0, L], [x1, y0, zlowF], [x1, y1, L], [x0, y1, zlowF]]
+        : [[x0, y0, zlowF], [x1, y0, L], [x1, y1, zlowF], [x0, y1, L]];
+      for (var sF = 0; sF < 4; sF++) {
+        var snF = (sF + 1) % 4;
+        gb.poly([Bs[sF], Bs[snF], TF[snF], TF[sF]], center);
+      }
+      if (plan === 11) {
+        gb.poly([TF[0], TF[1], TF[2]], center);
+        gb.poly([TF[0], TF[2], TF[3]], center);
+      } else {
+        gb.poly([TF[0], TF[1], TF[3]], center);
+        gb.poly([TF[1], TF[2], TF[3]], center);
+      }
       return;
     }
     if (plan === 6 || plan === 10) {
@@ -1980,6 +2353,361 @@
     var sb = $('stockPreset'); sb.innerHTML = '';
     Object.keys(STOCK).forEach(function (k) { var op = document.createElement('option'); op.value = k; op.textContent = STOCK[k]; sb.appendChild(op); });
   }
+
+  // ------------------------------------------------------------------ pattern editor panel
+  var editorOpen = false;
+  var pePreviewRaf = 0;
+
+  function layerTypeInfo(type) { return LAYER_TYPES[type] || LAYER_TYPES.waves; }
+
+  function updatePatternSummary() {
+    var btn = $('btn-open-editor');
+    if (btn) btn.textContent = state.pattern === 'layers' ? 'Edit pattern…' : 'Open pattern editor…';
+    var sum = $('patternSummary');
+    if (!sum) return;
+    if (state.pattern !== 'layers') { sum.textContent = ''; return; }
+    var layers = ensurePatternLayers(state);
+    var active = layers.filter(function (l) { return l.enabled; }).length;
+    var p = LAYER_PRESETS[state.layerPreset];
+    sum.textContent = (p ? p.title : 'Custom layers') + ' · ' + active + ' active layer' + (active === 1 ? '' : 's');
+  }
+
+  function updateEditorPresetButtons() {
+    var box = $('pePresets'); if (!box) return;
+    Array.prototype.forEach.call(box.children, function (b) {
+      b.classList.toggle('active', b.getAttribute('data-preset') === state.layerPreset);
+    });
+  }
+
+  function updateEditorLabels() {
+    var layers = ensurePatternLayers(state);
+    var active = layers.filter(function (l) { return l.enabled; }).length;
+    var p = LAYER_PRESETS[state.layerPreset];
+    var lab = $('pePresetLabel');
+    if (lab) lab.textContent = (p ? p.title : 'Custom layered pattern') + ' · ' + active + ' of ' + layers.length + ' active';
+    updatePatternSummary();
+  }
+
+  function updatePieceStyleUI() {
+    var piece = $('pePiece');
+    if (!piece) return;
+    var blocks = state.construct !== 'strips';
+    piece.hidden = false;
+    var pbs = $('peBevel');
+    if (pbs) { pbs.value = state.bevel; pbs.disabled = !blocks; }
+    var pl = pbs ? pbs.closest('label') : null;
+    if (pl) pl.style.display = blocks ? '' : 'none';
+    var hint = $('pePieceHint');
+    if (!hint) return;
+    var foldHint = 'Folded facets turn each post end into triangular planes: alternating diagonal ridges, peaks and shallow bowls — the folded-wood modular look. “Shallow folded blocks” sets a low 3/4–3 in depth range.';
+    hint.textContent = !blocks
+      ? 'Per-piece folded end faces belong to wooden blocks. “Shallow folded blocks” switches to Blocks with folded facets and a low 3/4–3 in depth range.'
+      : (state.bevel === 'fold' ? foldHint : ($('bevelHint') ? $('bevelHint').textContent : ''));
+  }
+
+  function applyOrigamiStyle() {
+    state.construct = 'blocks';
+    state.bevel = 'fold';
+    state.bevelAngle = 45;
+    state.bevelWidth = 0.5;
+    state.minLen = Math.round(fromIn(0.75) * 1e4) / 1e4;
+    state.maxLen = Math.round(fromIn(3) * 1e4) / 1e4;
+    state.steps = 5;
+    state.pattern = 'layers';
+    state.patternLayers = presetLayerList('origami');
+    state.layerPreset = 'origami';
+    renderControls();
+    setTimeout(function () { if (lastGoodModel) fitView(); }, 80);
+    scheduleUpdate();
+  }
+
+  function initPatternEditorUI() {
+    var pb = $('pePresets');
+    if (!pb) return;
+    pb.innerHTML = '';
+    Object.keys(LAYER_PRESETS).forEach(function (id) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'small'; b.textContent = LAYER_PRESETS[id].title;
+      b.setAttribute('data-preset', id);
+      b.title = id === 'origami'
+        ? 'Switch to Blocks with folded origami facets and a shallow 0.75–3 in equivalent depth range'
+        : 'Load the ' + LAYER_PRESETS[id].title + ' layer preset';
+      b.addEventListener('click', function () {
+        // Origami Blocks is a combined layer + per-piece style preset.
+        if (id === 'origami') applyOrigamiStyle();
+        else applyLayerPreset(id);
+      });
+      pb.appendChild(b);
+    });
+    var bs = $('bevel'), pbs = $('peBevel');
+    if (bs && pbs) {
+      pbs.innerHTML = bs.innerHTML;
+      pbs.addEventListener('change', function () {
+        state.bevel = pbs.value;
+        if (bs) bs.value = state.bevel;
+        setVisible();
+        scheduleUpdate();
+      });
+    }
+    $('pe-close').addEventListener('click', closePatternEditor);
+    $('pe-add').addEventListener('click', addPatternLayer);
+    $('pe-randomize').addEventListener('click', randomizePatternLayers);
+    $('btn-open-editor').addEventListener('click', openPatternEditor);
+    $('pe-origami').addEventListener('click', applyOrigamiStyle);
+  }
+
+  function openPatternEditor() {
+    ensurePatternLayers(state);
+    state.pattern = 'layers';
+    editorOpen = true;
+    $('patternEditorScreen').hidden = false;
+    var aside = document.querySelector('aside');
+    if (aside) aside.classList.add('editing');
+    renderControls();
+    scheduleUpdate();
+  }
+
+  function closePatternEditor() {
+    editorOpen = false;
+    $('patternEditorScreen').hidden = true;
+    var aside = document.querySelector('aside');
+    if (aside) aside.classList.remove('editing');
+    renderControls();
+    scheduleUpdate();
+  }
+
+  function applyLayerPreset(id) {
+    if (!LAYER_PRESETS[id]) return;
+    state.patternLayers = presetLayerList(id);
+    state.layerPreset = id;
+    if (editorOpen) renderPatternEditor();
+    else updatePatternSummary();
+    scheduleUpdate();
+  }
+
+  function markEditorCustom() {
+    state.layerPreset = 'custom';
+    updateEditorPresetButtons();
+    updateEditorLabels();
+    requestEditorPreview();
+    scheduleUpdate();
+  }
+
+  function addPatternLayer() {
+    var layers = ensurePatternLayers(state);
+    layers.push(normalizeLayer({ type: 'waves', amount: 0.45, blend: 'add', repeat: 3, angle: 90, sharpness: 0.3, flow: 0.35, phase: 0.1 }));
+    state.layerPreset = 'custom';
+    renderPatternEditor();
+    scheduleUpdate();
+  }
+
+  function randomizePatternLayers() {
+    state.seed = Math.floor(Math.random() * 900000 + 1);
+    if ($('seed')) $('seed').value = state.seed;
+    ensurePatternLayers(state).forEach(function (L) {
+      L.phase = Math.round(Math.random() * 100) / 100;
+    });
+    state.layerPreset = 'custom';
+    renderPatternEditor();
+    scheduleUpdate();
+  }
+
+  function requestEditorPreview() {
+    if (!editorOpen || pePreviewRaf) return;
+    pePreviewRaf = requestAnimationFrame(function () {
+      pePreviewRaf = 0;
+      drawEditorPreview();
+    });
+  }
+
+  function drawEditorPreview() {
+    if (!editorOpen) return;
+    var canvas = $('pePreview');
+    if (!canvas) return;
+    var W = Math.max(0.1, state.wallW || 1), H = Math.max(0.1, state.wallH || 1);
+    canvas.style.aspectRatio = String(W) + ' / ' + String(H);
+    var cssW = canvas.clientWidth || 340;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var pw = Math.max(120, Math.min(440, Math.round(cssW * dpr)));
+    var ph = Math.max(50, Math.min(520, Math.round(pw * H / W)));
+    if (canvas.width !== pw) canvas.width = pw;
+    if (canvas.height !== ph) canvas.height = ph;
+    var ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    var unit = makeLayerUnitField(state);
+    var vals = new Float32Array(pw * ph);
+    var minT = 1, maxT = 0;
+    for (var py = 0; py < ph; py++) {
+      var v = 1 - (py + 0.5) / ph;
+      for (var px = 0; px < pw; px++) {
+        var t = clamp01(unit((px + 0.5) / pw, v));
+        vals[py * pw + px] = t;
+        if (t < minT) minT = t;
+        if (t > maxT) maxT = t;
+      }
+    }
+    var img = ctx.createImageData(pw, ph);
+    var data = img.data;
+    var pal = PREVIEW_RGB, nPal = pal.length - 1;
+    for (var yy = 0; yy < ph; yy++) {
+      for (var xx = 0; xx < pw; xx++) {
+        var idx = yy * pw + xx;
+        var t2 = vals[idx];
+        var pos = (1 - t2) * nPal;
+        var i0 = Math.floor(pos);
+        if (i0 < 0) i0 = 0; else if (i0 > nPal - 1) i0 = nPal - 1;
+        var i1 = i0 + 1;
+        var f = pos - i0;
+        var r = pal[i0][0] + (pal[i1][0] - pal[i0][0]) * f;
+        var g = pal[i0][1] + (pal[i1][1] - pal[i0][1]) * f;
+        var b = pal[i0][2] + (pal[i1][2] - pal[i0][2]) * f;
+        // faint contour lines every 10% of the depth range help read the shape
+        var band = Math.floor(t2 * 10);
+        if ((xx + 1 < pw && Math.floor(vals[idx + 1] * 10) !== band) ||
+            (yy + 1 < ph && Math.floor(vals[idx + pw] * 10) !== band)) {
+          r *= 0.86; g *= 0.86; b *= 0.86;
+        }
+        var o = idx * 4;
+        data[o] = r; data[o + 1] = g; data[o + 2] = b; data[o + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    var stats = $('peStats');
+    if (stats) {
+      stats.textContent = (maxT - minT < 0.005)
+        ? 'flat (' + Math.round(minT * 100) + '%)'
+        : 'relief range ' + Math.round(minT * 100) + '–' + Math.round(maxT * 100) + '%';
+    }
+  }
+
+  function buildLayerCards() {
+    var box = $('peLayers');
+    if (!box) return;
+    box.innerHTML = '';
+    var layers = ensurePatternLayers(state);
+    layers.forEach(function (L, idx) {
+      var info = layerTypeInfo(L.type);
+      var card = document.createElement('div');
+      card.className = 'pe-layer' + (L.enabled ? '' : ' disabled');
+      var head = document.createElement('div');
+      head.className = 'pe-lhead';
+      var num = document.createElement('span');
+      num.className = 'pe-num'; num.textContent = String(idx + 1);
+      head.appendChild(num);
+      var typeSel = document.createElement('select');
+      typeSel.className = 'pe-type'; typeSel.title = 'Layer type';
+      LAYER_TYPE_ORDER.forEach(function (t) {
+        var op = document.createElement('option'); op.value = t; op.textContent = LAYER_TYPES[t].title; typeSel.appendChild(op);
+      });
+      typeSel.value = L.type;
+      typeSel.addEventListener('change', function () {
+        var d = layerDefaults(typeSel.value);
+        L.type = typeSel.value;
+        L.blend = d.blend; L.repeat = d.repeat; L.angle = d.angle;
+        L.sharpness = d.sharpness; L.flow = d.flow;
+        // keep weight, phase and enabled state
+        state.layerPreset = 'custom';
+        renderPatternEditor();
+        scheduleUpdate();
+      });
+      head.appendChild(typeSel);
+      var on = document.createElement('button');
+      on.type = 'button'; on.className = 'small pe-on' + (L.enabled ? '' : ' off');
+      on.textContent = L.enabled ? 'On' : 'Off'; on.title = 'Mute or enable this layer';
+      on.addEventListener('click', function () {
+        L.enabled = !L.enabled;
+        card.classList.toggle('disabled', !L.enabled);
+        on.textContent = L.enabled ? 'On' : 'Off';
+        on.classList.toggle('off', !L.enabled);
+        markEditorCustom();
+      });
+      head.appendChild(on);
+      function iconBtn(label, title, disabled, handler) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'small'; b.textContent = label; b.title = title;
+        b.disabled = !!disabled;
+        if (!disabled) b.addEventListener('click', handler);
+        head.appendChild(b);
+      }
+      iconBtn('↑', 'Move layer up', idx === 0, function () {
+        var arr = state.patternLayers, t = arr[idx - 1]; arr[idx - 1] = arr[idx]; arr[idx] = t;
+        state.layerPreset = 'custom'; renderPatternEditor(); scheduleUpdate();
+      });
+      iconBtn('↓', 'Move layer down', idx === layers.length - 1, function () {
+        var arr = state.patternLayers, t = arr[idx + 1]; arr[idx + 1] = arr[idx]; arr[idx] = t;
+        state.layerPreset = 'custom'; renderPatternEditor(); scheduleUpdate();
+      });
+      iconBtn('⧉', 'Duplicate layer', false, function () {
+        var copy = normalizeLayer(JSON.parse(JSON.stringify(L)));
+        copy.phase = (copy.phase + 0.13) % 1;
+        state.patternLayers.splice(idx + 1, 0, copy);
+        state.layerPreset = 'custom'; renderPatternEditor(); scheduleUpdate();
+      });
+      iconBtn('✕', layers.length <= 1 ? 'Keep at least one layer' : 'Remove layer', layers.length <= 1, function () {
+        state.patternLayers.splice(idx, 1);
+        state.layerPreset = 'custom'; renderPatternEditor(); scheduleUpdate();
+      });
+      card.appendChild(head);
+      var grid = document.createElement('div');
+      grid.className = 'pe-grid';
+      function pct(v) { return Math.round(v * 100) + '%'; }
+      function dec2(v) { return fmt(v, 2); }
+      function deg(v) { return Math.round(v) + '°'; }
+      function addRange(labelText, key, min, max, step, fmtFn) {
+        if (info.uses[key] === false) return;
+        var wrap = document.createElement('label');
+        var top = document.createElement('span');
+        top.className = 'pe-lab';
+        var lab = document.createElement('span'); lab.textContent = labelText;
+        var val = document.createElement('span'); val.className = 'pe-val'; val.textContent = fmtFn(L[key]);
+        top.appendChild(lab); top.appendChild(val); wrap.appendChild(top);
+        var inp = document.createElement('input');
+        inp.type = 'range'; inp.min = min; inp.max = max; inp.step = step; inp.value = L[key];
+        inp.title = labelText + ' — drag to adjust';
+        inp.addEventListener('input', function () {
+          var v = parseFloat(inp.value);
+          if (!isFinite(v)) return;
+          L[key] = v; val.textContent = fmtFn(v);
+          markEditorCustom();
+        });
+        wrap.appendChild(inp); grid.appendChild(wrap);
+      }
+      addRange('Weight', 'amount', 0, 1, 0.01, pct);
+      // blend mode
+      var blendWrap = document.createElement('label');
+      var blendTop = document.createElement('span'); blendTop.className = 'pe-lab'; blendTop.textContent = 'Blend';
+      blendWrap.appendChild(blendTop);
+      var blendSel = document.createElement('select');
+      blendSel.title = 'Mix = fade toward this layer · Add = add relief · Max = keep higher · Ridged = crease and keep higher · Multiply = carve';
+      Object.keys(LAYER_BLENDS).forEach(function (k) {
+        var op = document.createElement('option'); op.value = k; op.textContent = LAYER_BLENDS[k]; blendSel.appendChild(op);
+      });
+      blendSel.value = L.blend;
+      blendSel.addEventListener('change', function () { L.blend = blendSel.value; markEditorCustom(); });
+      blendWrap.appendChild(blendSel); grid.appendChild(blendWrap);
+      addRange('Repeat', 'repeat', 0.25, 24, 0.05, dec2);
+      addRange('Angle', 'angle', -180, 180, 1, deg);
+      addRange('Sharpness', 'sharpness', 0, 1, 0.01, pct);
+      addRange('Flow', 'flow', 0, 1, 0.01, pct);
+      if (L.type !== 'gradient') addRange('Phase', 'phase', 0, 1, 0.01, pct);
+      card.appendChild(grid);
+      var desc = document.createElement('p');
+      desc.className = 'pe-desc'; desc.textContent = info.desc;
+      card.appendChild(desc);
+      box.appendChild(card);
+    });
+  }
+
+  function renderPatternEditor() {
+    if (!editorOpen) return;
+    ensurePatternLayers(state);
+    updateEditorPresetButtons();
+    updateEditorLabels();
+    updatePieceStyleUI();
+    buildLayerCards();
+    requestEditorPreview();
+  }
+
   function setVisible() {
     var strips = state.construct === 'strips';
     var pat = PATTERN_NAMES[state.pattern] || {};
@@ -2014,10 +2742,13 @@
       complex: 'Complex multi-bevels: each post gets its own seeded mix of full mitre slopes (four directions), pitched roofs (both ridge directions), pyramids and four-sided chamfer frames — the varied block-orientation look of the reference photo. Uses the bevel width for the chamfer frames and the mitre angle for all slopes.',
       facet: 'Aligned wedges: every wedge points uphill on the pattern (high edge toward the crest, low edge downhill). Smooth continuous waves, but each block is a single wedge.',
       slope: 'Every post is one full mitre plane aimed up the pattern slope, so the facets follow the waves. Short posts take a shallower angle.',
+      fold: 'Folded facets: each post end is cut as two or four triangular planes — alternating diagonal tent ridges, plus occasional pyramids and shallow folded bowls. The folded-wood modular look; great on shallow blocks.',
       roof: 'Small chamfer of the bevel width on the two long edges of each end face.',
       picture: 'Small chamfer of the bevel width on all four edges of each end face.'
     };
     $('bevelHint').textContent = hints[state.bevel] || '';
+    updatePieceStyleUI();
+    updatePatternSummary();
   }
   function renderControls() {
     $('construct').value = state.construct;
@@ -2039,6 +2770,7 @@
     $('viewElev').checked = !!state.viewElev; $('viewPlan').checked = !!state.viewPlan;
     $('viewSection').checked = !!state.viewSection; $('viewSchedule').checked = !!state.viewSchedule;
     setVisible();
+    if (editorOpen) renderPatternEditor();
   }
 
   function applyLumberPreset() {
@@ -2235,6 +2967,11 @@
         if (lastGrid) state.customJson = JSON.stringify({ cols: lastGrid.cols, rows: lastGrid.rows, cells: lastGrid.cells });
         else applyFillCustom(true);
       }
+      if (state.pattern === 'layers') {
+        ensurePatternLayers(state);
+        openPatternEditor();
+        return;
+      }
       renderControls(); scheduleUpdate();
     });
     $('customJson').addEventListener('input', function () { state.customJson = $('customJson').value; scheduleUpdate(); });
@@ -2299,6 +3036,18 @@
           var obj = JSON.parse(rd.result);
           Object.keys(state).forEach(function (k) { if (k in obj) state[k] = obj[k]; });
           state.openings = Array.isArray(state.openings) ? state.openings : [];
+          state.patternLayers = Array.isArray(obj.patternLayers) ? obj.patternLayers.map(normalizeLayer) : [];
+          if (state.pattern === 'layers') {
+            ensurePatternLayers(state);
+          } else if (state.patternLayers.length && !(obj.layerPreset && LAYER_PRESETS[state.layerPreset])) {
+            state.layerPreset = 'custom';
+          }
+          if (editorOpen) {
+            editorOpen = false;
+            $('patternEditorScreen').hidden = true;
+            var asideEl = document.querySelector('aside');
+            if (asideEl) asideEl.classList.remove('editing');
+          }
           selectedOpening = -1;
           renderControls(); renderOpenings(); scheduleUpdate();
         } catch (e) { banner('Could not load setup: ' + e.message, 'err'); }
@@ -2389,6 +3138,7 @@
 
   function init() {
     fillSelects();
+    initPatternEditorUI();
     bindInputs();
     bindActions();
     renderControls();
